@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drug safety signal explorer</title>
+<meta name="claude:search" content="An explorer of FDA adverse event reports (FAERS, via openFDA) for common drugs. Pick a drug to see its most-reported side effects, how many reports were serious, reaction outcomes and the yearly trend in reports. Warm cream dashboard with a slate header band, sage and sand outcome colours, and terracotta marking serious and fatal outcomes; a pharmacovigilance or drug safety dashboard.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f1de,#23253a);--ink:light-dark(#3d405b,#f4f1de);--mute:light-dark(#6b6d80,#b9b8a8);--line:light-dark(#ddd8bd,#3a3d58);--blue:light-dark(#3d405b,#81b29a);--band:light-dark(#3d405b,#2d2f45);--red:#e07a5f;--amber:#f2cc8f;--track:light-dark(#e6e1c6,#2f3249);--soft:light-dark(#ebe7cf,#1c1e30)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-weight:800;line-height:1.05;margin:0}
+h2{font-size:clamp(22px,3vw,28px);margin-bottom:6px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+button,input{font:inherit}
+:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--band);color:#f4f1de;padding:28px 0 32px}
+.kick{font-weight:600;opacity:.85;margin:0 0 10px}
+h1{font-size:clamp(32px,5.2vw,52px);max-width:22ch}
+.pick{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}
+.pick button{min-height:44px;padding:0 16px;border-radius:22px;border:2px solid rgba(255,255,255,.55);background:transparent;color:#fff;font-weight:600;cursor:pointer}
+.pick button[aria-pressed=true]{background:#f4f1de;color:#3d405b;border-color:#f4f1de}
+form{display:flex;gap:8px;margin-top:14px;max-width:520px}
+form input{flex:1;min-height:44px;border-radius:10px;border:0;padding:0 14px;font-size:16px;color:#3d405b;background:#f4f1de}
+form button{min-height:44px;padding:0 18px;border-radius:10px;border:0;background:var(--amber);color:#3d405b;font-weight:800;cursor:pointer}
+.mode{font-size:14px;margin:10px 0 0;opacity:.9}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px;margin-top:26px}
+.fig{background:rgba(255,255,255,.12);border-radius:14px;padding:14px 16px}
+.fig b{display:block;font-size:clamp(26px,3.4vw,36px);font-weight:800;line-height:1.1}
+.fig span{font-size:14px;opacity:.9}
+</style>
+<header>
+<div class="wrap">
+<p class="kick">Drug safety signal explorer · FDA adverse event reports (FAERS)</p>
+<h1 id="headline">Loading…</h1>
+<div class="pick" id="pick" role="group" aria-label="Choose a drug"></div>
+<form id="search">
+<input id="q" type="search" placeholder="Search another drug (generic name)" aria-label="Drug generic name" autocomplete="off">
+<button type="submit">Search</button>
+</form>
+<p class="mode" id="mode"></p>
+<div class="figs" id="figs"></div>
+</div>
+</header>
+
+<style>
+main{padding:34px 0 10px}
+.grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:40px}
+@media(max-width:820px){.grid{grid-template-columns:minmax(0,1fr)}}
+.note{color:var(--mute);font-size:14px;margin:0 0 16px}
+.bars{list-style:none;margin:0;padding:0}
+.bars li{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr) auto;gap:10px;align-items:center;padding:5px 0}
+.bars .t{font-size:15px}
+.bars .tr{height:14px;background:var(--track);border-radius:7px;overflow:hidden}
+.bars .f{height:100%;background:var(--blue);border-radius:7px}
+.bars .f.hot{background:var(--red)}
+.bars .n{font-variant-numeric:tabular-nums;font-size:14px;color:var(--mute)}
+.cols{display:flex;align-items:flex-end;gap:12px;height:200px;border-bottom:2px solid var(--line);padding-top:24px}
+.col{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%}
+.col i{display:block;width:100%;max-width:64px;background:var(--blue);border-radius:6px 6px 0 0}
+.col:last-child i{background:var(--amber)}
+.col em{font-style:normal;font-size:13px;color:var(--mute);margin-bottom:4px;font-variant-numeric:tabular-nums}
+.yrs{display:flex;gap:12px}.yrs span{flex:1;text-align:center;font-size:14px;color:var(--mute);padding-top:6px}
+.stack{display:flex;height:26px;border-radius:8px;overflow:hidden;margin:18px 0 12px}
+.stack div{height:100%}
+.leg{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:6px 18px;font-size:14px}
+.leg li{display:flex;gap:8px;align-items:center}.leg s{width:12px;height:12px;border-radius:3px;flex:none}
+section+section{margin-top:40px}
+</style>
+<main class="wrap">
+<div class="grid">
+<section>
+<h2 id="reTitle">Most-reported reactions</h2>
+<p class="note">Number of reports that mention each reaction. Red marks reactions that are serious by nature (death, kidney injury, acidosis and similar).</p>
+<ul class="bars" id="reactions"></ul>
+</section>
+<div>
+<section>
+<h2 id="trTitle">Reports per year</h2>
+<p class="note">Reports received by FDA each year that list this drug.</p>
+<div class="cols" id="cols"></div>
+<div class="yrs" id="yrs"></div>
+</section>
+<section>
+<h2>How reactions turned out</h2>
+<p class="note">Outcome recorded for each reported reaction (one report can list several).</p>
+<div class="stack" id="stack"></div>
+<ul class="leg" id="leg"></ul>
+</section>
+</div>
+</div>
+</main>
+
+<style>
+.cmp{padding:34px 0}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{text-align:start;padding:10px 8px;border-bottom:1px solid var(--line)}
+th{font-size:14px;color:var(--mute);font-weight:600}
+td button{background:none;border:0;padding:0;color:var(--blue);font-weight:600;cursor:pointer;min-height:32px;text-align:start}
+.up{color:var(--red)}.down{color:var(--mute)}
+</style>
+<section class="cmp wrap">
+<h2>All drugs in the snapshot</h2>
+<p class="note">Change compares reports received in 2025 with 2021.</p>
+<table class="stack-t" id="cmpT"><thead><tr><th>Drug</th><th>Reports</th><th>Serious</th><th>2021→2025</th></tr></thead><tbody></tbody></table>
+</section>
+
+<style>
+.read{background:var(--soft);padding:34px 0}
+.read ul{margin:8px 0 0;padding-inline-start:20px;max-width:75ch}
+.read li{margin:6px 0}
+footer{padding:22px 0 34px;font-size:14px;color:var(--mute)}
+footer a,.read a{color:var(--ink);text-decoration-color:var(--red);text-underline-offset:3px}
+</style>
+<section class="read">
+<div class="wrap">
+<h2>How to read this</h2>
+<ul>
+<li><strong>A report is not proof.</strong> FAERS collects reports from patients, doctors and companies. A report means someone linked a reaction to the drug; it does not show the drug caused it.</li>
+<li>Counts include reports where the drug is listed in any role, so they also reflect how widely a drug is used and how often people report.</li>
+<li>Reports can be duplicated, incomplete or reported more than once, and spikes can come from lawsuits, media attention or company reporting programmes.</li>
+<li>Do not use this to start, stop or change any medicine. Talk to a doctor or pharmacist.</li>
+</ul>
+</div>
+</section>
+<footer class="wrap">
+<p>Source: <a href="https://open.fda.gov/apis/drug/event/">openFDA drug adverse event API</a> (FAERS). Snapshot data last updated by openFDA on 28 Oct 2026. To search any drug live, host the page on a site that can reach openFDA, or add the openFDA Safety connector to your Claude account.</p>
+<p>Built by Jyoti Jadhav · <a href="https://www.linkedin.com/in/jyoti-jadhav-a38479a3">LinkedIn</a></p>
+</footer>
+
+<script>
+{
+const OUT={1:'Recovered',2:'Recovering',3:'Not recovered',4:'Recovered with lasting effects',5:'Fatal',6:'Unknown'};
+const OC={1:'#81b29a',2:'#b7d4c4',3:'#f2cc8f',4:'#c9a66b',5:'#e07a5f',6:'light-dark(#d6d1b5,#4a4d68)'};
+const HOT=/DEATH|KIDNEY|ACIDOSIS|FAILURE|INFARCTION|PANCREATITIS|OVERDOSE|TOXICITY|DEPENDENCE|SEPSIS|PNEUMONIA/;
+const YEARS=[2021,2022,2023,2024,2025];
+const R=(s)=>s.map(([t,n])=>({t,n}));
+const D={
+metformin:{name:'Metformin',serious:[299109,147448],out:{1:117751,2:56796,3:92827,4:4690,5:29954,6:213103},years:[27665,26873,26664,25411,25635],re:R([['NAUSEA',30691],['DIARRHOEA',28790],['BLOOD GLUCOSE INCREASED',27788],['DRUG INEFFECTIVE',23142],['FATIGUE',21886],['VOMITING',20053],['LACTIC ACIDOSIS',19915],['ACUTE KIDNEY INJURY',18778],['WEIGHT DECREASED',17708],['DYSPNOEA',16990],['DIZZINESS',16168],['OFF LABEL USE',16107],['HEADACHE',15438],['PAIN',14573],['ASTHENIA',13641]])},
+semaglutide:{name:'Semaglutide',serious:[39105,38889],out:{1:22539,2:6184,3:26099,4:394,5:1259,6:50090},years:[4563,6318,9504,14313,20019],re:R([['NAUSEA',10674],['OFF LABEL USE',7325],['VOMITING',6964],['DIARRHOEA',6462],['DECREASED APPETITE',4905],['CONSTIPATION',4724],['WEIGHT DECREASED',4487],['IMPAIRED GASTRIC EMPTYING',3558],['PRODUCT USE IN UNAPPROVED INDICATION',3483],['BLOOD GLUCOSE INCREASED',3303],['HEADACHE',3099],['FATIGUE',3063],['ABDOMINAL PAIN UPPER',3039],['WRONG TECHNIQUE IN PRODUCT USAGE PROCESS',3016],['WEIGHT INCREASED',2612]])},
+atorvastatin:{name:'Atorvastatin',serious:[163407,88859],out:{1:41512,2:20949,3:46367,4:1624,5:11883,6:110173},years:[10627,10588,9538,10029,11028],re:R([['FATIGUE',14623],['DRUG INEFFECTIVE',13511],['NAUSEA',13083],['DIARRHOEA',11802],['DYSPNOEA',11800],['TYPE 2 DIABETES MELLITUS',11284],['PAIN',10552],['HEADACHE',10430],['DIZZINESS',10351],['MYALGIA',10090],['ASTHENIA',9271],['ARTHRALGIA',8926],['PAIN IN EXTREMITY',8457],['FALL',8240],['DEATH',7855]])},
+adalimumab:{name:'Adalimumab',serious:[373832,350441],out:{1:162830,2:98945,3:217484,4:3539,5:27714,6:337694},years:[39516,79533,43944,30982,25588],re:R([['DRUG INEFFECTIVE',93614],['PAIN',51243],['ARTHRALGIA',50151],['INJECTION SITE PAIN',48239],['FATIGUE',41098],['RHEUMATOID ARTHRITIS',37182],['HEADACHE',29755],['NAUSEA',28285],['DIARRHOEA',26940],['RASH',26555],['PSORIASIS',25401],['PAIN IN EXTREMITY',25301],['OFF LABEL USE',24367],['JOINT SWELLING',24282],['INCORRECT DOSE ADMINISTERED',22707]])},
+acetaminophen:{name:'Paracetamol (acetaminophen)',serious:[424227,182432],out:{1:141660,2:58270,3:130883,4:4773,5:86460,6:380526},years:[63176,54518,70111,51091,51874],re:R([['DRUG INEFFECTIVE',52919],['PAIN',49973],['FATIGUE',46438],['NAUSEA',42612],['OVERDOSE',41564],['OFF LABEL USE',40373],['HEADACHE',39326],['DRUG DEPENDENCE',39230],['DEATH',36757],['DIARRHOEA',32808],['DYSPNOEA',31310],['TOXICITY TO VARIOUS AGENTS',28865],['VOMITING',28529],['ARTHRALGIA',28204],['DIZZINESS',24982]])}
+};
+const $=(i)=>document.getElementById(i);
+const esc=(s)=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=(n)=>Number(n).toLocaleString('en-IN');
+const cap=(t)=>{const s=String(t).toLowerCase();return s.charAt(0).toUpperCase()+s.slice(1)};
+const pct=(a,b)=>b?Math.round((a-b)/b*100):0;
+let live=false,current='semaglutide',liveYears=YEARS;
+
+function headline(d,ys,yrs){
+  const c=pct(ys[ys.length-1],ys[0]),a=yrs[0],b=yrs[yrs.length-1];
+  if(Math.abs(c)<10) return `${d.name}: reports have held steady since ${a}`;
+  return `${d.name}: reports ${c>0?'up':'down'} ${Math.abs(c)}% from ${a} to ${b}`;
+}
+
+function render(d,yrs){
+  const tot=d.serious[0]+d.serious[1],ys=d.years,last=ys[ys.length-1],prev=ys[ys.length-2];
+  $('headline').textContent=headline(d,ys,yrs);
+  const yc=pct(last,prev);
+  const figs=[[fmt(tot),'reports listing this drug'],[Math.round(d.serious[0]/tot*100)+'%','of reports marked serious'],[fmt(d.out[5]||0),'reactions with a fatal outcome'],[fmt(last),`reports in ${yrs[yrs.length-1]} (${yc>=0?'+':''}${yc}% on ${yrs[yrs.length-2]})`]];
+  $('figs').innerHTML=figs.map(([b,s])=>`<div class="fig"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join('');
+  const max=d.re[0]?.n||1;
+  $('reactions').innerHTML=d.re.map(r=>`<li><span class="t">${esc(cap(r.t))}</span><span class="tr"><span class="f${HOT.test(r.t)?' hot':''}" style="width:${(r.n/max*100).toFixed(1)}%;display:block"></span></span><span class="n">${esc(fmt(r.n))}</span></li>`).join('');
+  const ym=Math.max(...ys,1);
+  $('cols').innerHTML=ys.map(v=>`<div class="col"><em>${esc(fmt(v))}</em><i style="height:${(v/ym*85).toFixed(1)}%"></i></div>`).join('');
+  $('yrs').innerHTML=yrs.map(y=>`<span>${y}</span>`).join('');
+  const os=Object.values(d.out).reduce((a,b)=>a+b,0)||1,order=[5,3,4,2,1,6];
+  $('stack').innerHTML=order.map(k=>`<div title="${OUT[k]}" style="width:${((d.out[k]||0)/os*100).toFixed(2)}%;background:${OC[k]}"></div>`).join('');
+  $('leg').innerHTML=order.map(k=>`<li><s style="background:${OC[k]}"></s>${OUT[k]}: ${esc(fmt(d.out[k]||0))} (${Math.round((d.out[k]||0)/os*100)}%)</li>`).join('');
+  document.querySelectorAll('#pick button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===current));
+}
+
+function table(){
+  $('cmpT').tBodies[0].innerHTML=Object.entries(D).map(([k,d])=>{const t=d.serious[0]+d.serious[1],c=pct(d.years[4],d.years[0]);return `<tr><td><button data-k="${k}">${esc(d.name)}</button></td><td>${fmt(t)}</td><td>${Math.round(d.serious[0]/t*100)}%</td><td class="${c>0?'up':'down'}">${c>0?'+':''}${c}%</td></tr>`}).join('');
+}
+
+function show(k){
+  if(D[k]){current=k;render(D[k],D[k].yrs||(D[k].live?liveYears:YEARS));if(location.hash.slice(1)!==k)history.replaceState(null,'','#'+k);return true}
+  return false;
+}
+
+$('pick').innerHTML=Object.entries(D).map(([k,d])=>`<button type="button" data-k="${k}" aria-pressed="false">${esc(d.name)}</button>`).join('');
+document.addEventListener('click',e=>{const b=e.target.closest('button[data-k]');if(b){show(b.dataset.k);if(b.closest('table'))scrollTo({top:0,behavior:'smooth'})}});
+
+const API='https://api.fda.gov/drug/event.json';
+async function j(u){const r=await fetch(u);if(!r.ok)throw new Error(r.status);return r.json()}
+async function fetchDrug(g){
+  const s=`search=patient.drug.openfda.generic_name:"${encodeURIComponent(g)}"`;
+  const [re,se,ou,rd]=await Promise.all([j(`${API}?${s}&count=patient.reaction.reactionmeddrapt.exact&limit=15`),j(`${API}?${s}&count=serious`),j(`${API}?${s}&count=patient.reaction.reactionoutcome`),j(`${API}?${s}&count=receivedate`)]);
+  const ser=[0,0];se.results.forEach(x=>{if(x.term==1)ser[0]=x.count;else if(x.term==2)ser[1]=x.count});
+  const out={};ou.results.forEach(x=>out[x.term]=x.count);
+  const by={};rd.results.forEach(x=>{const y=+String(x.time).slice(0,4);by[y]=(by[y]||0)+x.count});
+  return {name:cap(g),serious:ser,out,years:liveYears.map(y=>by[y]||0),re:re.results.map(x=>({t:x.term,n:x.count})),live:true};
+}
+
+let mcp=null;
+async function fetchViaMcp(g){
+  const r=await mcp.callTool('openFDA Safety','drug_safety_summary',{drug:g});
+  let p=r?.payload??r?.structuredContent;
+  if(typeof p==='string'){try{p=JSON.parse(p)}catch{throw new Error(p)}}
+  if(!p||p.total_reports==null){const t=r?.content?.find?.(c=>c.type==='text')?.text;try{p=JSON.parse(t)}catch{throw new Error(t||'No data returned.')}}
+  const out={};(p.outcomes||[]).forEach(o=>out[o.code]=Number(o.reactions)||0);
+  const ys=(p.years||[]).map(y=>({y:Number(y.year),n:Number(y.reports)||0}));
+  return {name:cap(p.drug||g),serious:[Number(p.serious)||0,Number(p.not_serious)||0],out,years:ys.map(y=>y.n),yrs:ys.map(y=>y.y),re:(p.reactions||[]).map(x=>({t:String(x.reaction),n:Number(x.reports)||0})),live:true};
+}
+
+$('search').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const g=$('q').value.trim().toLowerCase();if(!g)return;
+  const k=g.replace(/[^a-z0-9]+/g,'-');
+  const known=Object.keys(D).find(x=>x===k||D[x].name.toLowerCase().includes(g));
+  if(known&&!live){show(known);return}
+  if(!live&&mcp){
+    $('mode').textContent=`Asking your openFDA Safety connector about ${g}…`;
+    try{D[k]=await fetchViaMcp(g);table();show(k);$('mode').textContent='Live data from openFDA, via your openFDA Safety connector.'}
+    catch(err){
+      const c=err?.code||'';
+      $('mode').textContent=/not_connected|denied|authz|permission/i.test(c)
+        ?`"${g}" isn't in this snapshot. To search any drug here, add the openFDA Safety connector to your Claude account and allow this page to use it.`
+        :(err?.message?`Connector: ${err.message}`:`No openFDA reports found for "${g}". Try the generic name, e.g. "ibuprofen".`);
+    }
+    return;
+  }
+  if(!live){$('mode').textContent=`"${g}" isn't in this snapshot. Live search for any drug works when the page is hosted on a site that can reach openFDA.`;return}
+  $('mode').textContent=`Searching openFDA for ${g}…`;
+  try{D[k]=await fetchDrug(g);table();show(k);$('mode').textContent='Live data from openFDA.'}
+  catch(err){$('mode').textContent=`No openFDA reports found for "${g}". Try the generic name, e.g. "ibuprofen".`}
+});
+
+table();
+show(D[location.hash.slice(1)]?location.hash.slice(1):'semaglutide');
+$('mode').textContent='Snapshot of 5 drugs (openFDA data to 28 Oct 2026).';
+addEventListener('hashchange',()=>show(location.hash.slice(1)));
+addEventListener('claude:export',e=>e.detail.setRows('#reactions',D[current].re.map(r=>({Drug:D[current].name,Reaction:cap(r.t),Reports:r.n}))));
+
+const ctl=new AbortController();setTimeout(()=>ctl.abort(),4000);
+fetch(`${API}?limit=1`,{signal:ctl.signal}).then(r=>{if(r.ok){live=true;const y=new Date().getFullYear();liveYears=[y-5,y-4,y-3,y-2,y-1];$('mode').textContent='Live mode: search any drug by generic name. Buttons show the saved snapshot.'}}).catch(()=>{});
+window.claude?.use?.('mcp').then(m=>{if(m&&!live){mcp=m;$('mode').textContent='Snapshot of 5 drugs. Search any other drug through your openFDA Safety connector.'}}).catch(()=>{});
+}
+</script>
+</body>
+</html>
