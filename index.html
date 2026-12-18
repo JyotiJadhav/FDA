@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Drug safety signal explorer</title>
-<meta name="claude:search" content="A drug safety signal explorer built on FDA adverse event reports (FAERS, via openFDA). Pick a drug to see which reactions are reported unusually often compared with all drugs (proportional reporting ratio), whether its top reactions appear on the FDA label, how serious reports were, outcomes and the yearly trend, compare drugs in the same class (GLP-1 drugs, statins) side by side, and ask Claude questions about the data. Warm cream pharmacovigilance dashboard with a slate header band and terracotta marking signals.">
+<meta name="claude:search" content="A drug safety signal explorer built on FDA adverse event reports (FAERS, via openFDA). Pick a drug to see which reactions are reported unusually often compared with all drugs (proportional reporting ratio), whether its top reactions appear on the FDA label, how serious reports were, outcomes and the yearly trend, compare drugs in the same class (GLP-1 drugs, statins, SGLT2 inhibitors, blood thinners, TNF inhibitors, SSRIs, fluoroquinolones, PPIs) side by side, and ask Claude questions about the data. Warm cream pharmacovigilance dashboard with a slate header band and terracotta marking signals.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -438,8 +438,25 @@ function renderClass(c){
   document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.c===cls));
   $('clsNote').textContent=c.custom?'Live comparison from openFDA. Bars use a logarithmic scale; terracotta marks a signal.':`Snapshot covers ${rs.map(t=>t.toLowerCase()).join(' and ')}. ${(live||mcp)?'Use Compare live below for the full set':'The full set runs live'} (${c.full.map(t=>t.toLowerCase()).join(', ')}).`;
 }
-$('tabs').innerHTML=Object.entries(CL).map(([k,c])=>`<button type="button" data-c="${esc(k)}" aria-pressed="false">${esc(c.name)}</button>`).join('');
-$('tabs').addEventListener('click',e=>{const b=e.target.closest('button[data-c]');if(!b)return;cls=b.dataset.c;renderClass(CL[cls]);$('cmpD').value=CL[cls].drugs.map(x=>x.d.toLowerCase()).join(', ');$('cmpR').value=CL[cls].full.map(t=>t.toLowerCase()).join(', ')});
+const PRE={
+sglt2:{name:'SGLT2 inhibitors',list:['empagliflozin','dapagliflozin','canagliflozin'],full:['DIABETIC KETOACIDOSIS','URINARY TRACT INFECTION','LEG AMPUTATION','ACUTE KIDNEY INJURY']},
+doac:{name:'Blood thinners',list:['apixaban','rivaroxaban','dabigatran','warfarin'],full:['HAEMORRHAGE','GASTROINTESTINAL HAEMORRHAGE','CEREBROVASCULAR ACCIDENT','ANAEMIA']},
+tnf:{name:'TNF inhibitors',list:['adalimumab','etanercept','infliximab'],full:['INFECTION','TUBERCULOSIS','PSORIASIS','PNEUMONIA']},
+ssri:{name:'SSRI antidepressants',list:['sertraline','escitalopram','fluoxetine','paroxetine'],full:['SUICIDAL IDEATION','WEIGHT INCREASED','SEXUAL DYSFUNCTION','SEROTONIN SYNDROME']},
+fq:{name:'Fluoroquinolones',list:['ciprofloxacin','levofloxacin','moxifloxacin'],full:['TENDON RUPTURE','NEUROPATHY PERIPHERAL','AORTIC ANEURYSM','TENDONITIS']},
+ppi:{name:'Acid reducers (PPIs)',list:['omeprazole','pantoprazole','esomeprazole'],full:['CHRONIC KIDNEY DISEASE','ACUTE KIDNEY INJURY','HIP FRACTURE','HYPOMAGNESAEMIA']}
+};
+$('tabs').innerHTML=[...Object.entries(CL).filter(([k])=>k!=='custom'),...Object.entries(PRE)].map(([k,c])=>`<button type="button" data-c="${esc(k)}" aria-pressed="false">${esc(c.name)}</button>`).join('');
+$('tabs').addEventListener('click',async e=>{
+  const b=e.target.closest('button[data-c]');if(!b)return;const k=b.dataset.c;
+  if(CL[k]&&!PRE[k]){cls=k;renderClass(CL[k]);$('cmpD').value=CL[k].drugs.map(x=>x.d.toLowerCase()).join(', ');$('cmpR').value=CL[k].full.map(t=>t.toLowerCase()).join(', ');return}
+  const p=PRE[k];$('cmpD').value=p.list.join(', ');$('cmpR').value=p.full.map(t=>t.toLowerCase()).join(', ');
+  document.querySelectorAll('#tabs button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.c===k));
+  if(!live&&!mcp){$('vol').textContent='';$('cg').innerHTML='';$('clsNote').textContent=`${p.name}: ${p.list.join(', ')} on ${p.full.map(t=>t.toLowerCase()).join(', ')}. This comparison runs live: open the page on a site that can reach openFDA, or add the openFDA Safety connector to Claude.`;return}
+  $('clsNote').textContent=`Comparing ${p.name.toLowerCase()} live… this takes a few seconds.`;$('vol').textContent='';$('cg').innerHTML='';
+  try{const c=await runCompare(p.list,p.full);c.name=p.name;cls=k;CL[k]=c;renderClass(c);document.querySelectorAll('#tabs button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.c===k));$('clsNote').textContent=`${p.name}: live comparison from openFDA. Bars use a logarithmic scale; terracotta marks a signal.`}
+  catch(err){$('clsNote').textContent=err?.message||'Comparison failed. Try again in a minute.'}
+});
 
 async function compareDirect(drugs,reacts){
   const all=await total('_exists_:safetyreportid');
@@ -476,7 +493,7 @@ function askTools(){
   const t=[
     {name:'list_page_drugs',description:'List the drugs whose data is on the page now.',execute:()=>Object.values(D).map(d=>d.name)},
     {name:'get_drug_data',description:'Get FAERS data on the page for one drug: totals, yearly reports, top reactions, signal scores (PRR), outcomes, label check.',inputSchema:{type:'object',properties:{drug:{type:'string'}},required:['drug']},execute:({drug})=>{const k=findKey(drug);if(!k)throw new Error(`${drug} is not on the page. Use lookup_drug if available.`);return summary(D[k])}},
-    {name:'get_class_comparison',description:'Get the class comparison data on the page (GLP-1 drugs, statins, and any custom live comparison).',execute:()=>Object.fromEntries(Object.entries(CL).map(([k,c])=>[k,{name:c.name,drugs:c.drugs}]))}
+    {name:'get_class_comparison',description:'Get the class comparisons already on the page, plus preset classes (drugs and reactions) that can be run with compare_drugs.',execute:()=>({compared:Object.fromEntries(Object.entries(CL).map(([k,c])=>[k,{name:c.name,drugs:c.drugs}])),presets_for_compare_drugs:PRE})}
   ];
   if(live||mcp){
     t.push({name:'lookup_drug',description:'Fetch live openFDA data for any drug by generic name (adds it to the page), including signal scores and label check.',inputSchema:{type:'object',properties:{drug:{type:'string'}},required:['drug']},
